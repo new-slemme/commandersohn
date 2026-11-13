@@ -4880,6 +4880,8 @@ def require_login():
             "art",
             "object_media",
             "healthz",
+            "service_worker",
+            "favicon",
             "api_login",
             "api_logout",
             "api_me",
@@ -5352,6 +5354,11 @@ def service_worker():
     response.headers["Service-Worker-Allowed"] = "/"
     response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(os.path.join(app.static_folder, "icons"), "mtg-192.png", mimetype="image/png")
 
 
 @app.route("/.well-known/assetlinks.json")
@@ -9714,6 +9721,9 @@ def api_game_state(token):
             state = json.loads(active_game_rec.state_json)
         except (json.JSONDecodeError, Exception):
             state = {}
+        since = request.args.get("since", type=int)
+        if since is not None and since == state.get("version"):
+            return "", 204
         state["is_host"] = session.get("user_id") == active_game_rec.host_user_id
         return jsonify(state)
 

@@ -13,7 +13,7 @@
   <title>Commander Tracker</title>
   <link href="/static/bootstrap.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/base.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/life_counter.css', v='landscape2') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/life_counter.css', v='sync1') }}" rel="stylesheet">
   {% if use_light_theme %}
   <link href="{{ url_for('static', filename='css/light_theme.css', v='p1') }}" rel="stylesheet">
   {% endif %}
@@ -2284,23 +2284,63 @@ if(JOIN_TOKEN){
     } catch(e){}
   }
 
-  async function syncPushTurn(){
+  // Turn changes are latest-wins: syncPushTurn() records the desired
+  // {active, turn} and syncFlushTurn() retries it with the same capped backoff
+  // as life pushes until the server confirms, instead of fire-and-forget.
+  let _pendingTurn = null;
+  let _turnPushInFlight = false;
+  let _turnPushFailCount = 0;
+  let _turnPushSkipUntilMs = 0;
+
+  function syncPushTurn(){
     if(!JOIN_TOKEN || !active) return;
+    _pendingTurn = { active: Number(active), turn: turn };
+    _turnPushSkipUntilMs = 0;
+    syncFlushTurn();
+  }
+
+  async function syncFlushTurn(){
+    if(!_pendingTurn || _turnPushInFlight || Date.now() < _turnPushSkipUntilMs) return;
+    // Use the first player as placeholder player_id (host can update active player)
+    const firstPid = Number(cards[0]?.dataset?.player || 0);
+    if(!firstPid) return;
+    const sent = _pendingTurn;
+    _turnPushInFlight = true;
     try {
-      // Use the first player as placeholder player_id (host can update active player)
-      const firstPid = Number(cards[0]?.dataset?.player || 0);
-      if(!firstPid) return;
-      await fetch(`/api/game/${JOIN_TOKEN}/state`, {
+      const resp = await fetch(`/api/game/${JOIN_TOKEN}/state`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           player_id: firstPid,
           life: getCommittedLife(String(firstPid)),
-          active_player_id: Number(active),
-          turn: turn,
+          active_player_id: sent.active,
+          turn: sent.turn,
         }),
       });
-    } catch(e){}
+      if(!resp.ok) throw new Error(`turn push failed with status ${resp.status}`);
+      if(_pendingTurn === sent) _pendingTurn = null;
+      _turnPushFailCount = 0;
+    } catch(e){
+      console.warn("syncFlushTurn failed", e);
+      _turnPushFailCount = Math.min(_turnPushFailCount + 1, 4);
+      _turnPushSkipUntilMs = Date.now() + Math.min(1000 * (1 << (_turnPushFailCount - 1)), 8000);
+    } finally {
+      _turnPushInFlight = false;
+    }
+  }
+
+  const syncStatusBadge = document.createElement("div");
+  syncStatusBadge.className = "sync-status-badge";
+  syncStatusBadge.setAttribute("role", "status");
+  syncStatusBadge.setAttribute("aria-live", "polite");
+  syncStatusBadge.textContent = "Sync paused \u2014 retrying";
+  document.body.appendChild(syncStatusBadge);
+
+  function updateSyncStatusBadge(){
+    const failing = _syncFailCount > 0
+      || _turnPushFailCount > 0
+      || Object.values(_lifePushFailCount).some((n) => n > 0);
+    syncStatusBadge.classList.toggle("is-visible", failing);
   }
 
   // Life-history sparklines: redraw each player's life trace from the
@@ -2349,6 +2389,13 @@ if(JOIN_TOKEN){
       });
     }
 
+    // A local pass-turn still awaiting confirmation outranks an older remote
+    // view; otherwise a poll landing before the push would revert the turn.
+    if(_pendingTurn && typeof state.turn === "number" && state.turn > _pendingTurn.turn){
+      _pendingTurn = null;
+    }
+    if(_pendingTurn) return;
+
     // Sync active player and turn from remote state (enables remote pass-turn)
     if(state.active_player_id != null){
       const remoteActive = String(state.active_player_id);
@@ -2368,12 +2415,15 @@ if(JOIN_TOKEN){
     if(Date.now() < _syncPollSkipUntilMs) return;
     syncInFlight = true;
     try {
-      const resp = await fetch(`/api/game/${JOIN_TOKEN}/state`);
+      const since = syncLastVersion >= 0 ? `?since=${syncLastVersion}` : "";
+      const resp = await fetch(`/api/game/${JOIN_TOKEN}/state${since}`);
       if(resp.ok){
         _syncFailCount = 0;
         _syncPollSkipUntilMs = 0;
-        const data = await resp.json();
-        applyRemoteGameState(data, null);
+        if(resp.status !== 204){
+          const data = await resp.json();
+          applyRemoteGameState(data, null);
+        }
       } else {
         _syncFailCount = Math.min(_syncFailCount + 1, 4);
         _syncPollSkipUntilMs = Date.now() + Math.min(1000 * (1 << (_syncFailCount - 1)), 8000);
@@ -2423,6 +2473,8 @@ if(JOIN_TOKEN){
     tickTimers();
     if(_masterTickCount % 2 === 0){
       syncFlushLifeChanges();
+      syncFlushTurn();
+      updateSyncStatusBadge();
     }
     if(_masterTickCount % 8 === 0){
       syncPoll();

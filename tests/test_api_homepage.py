@@ -100,5 +100,18 @@ class OutboundLookupAuthTests(unittest.TestCase):
             http_post.assert_not_called()
 
 
+class PublicAssetRouteTests(unittest.TestCase):
+    def test_service_worker_and_favicon_load_without_login(self):
+        client = app.app.test_client()
+
+        worker = client.get("/sw.js")
+        icon = client.get("/favicon.ico")
+
+        self.assertEqual(worker.status_code, 200)
+        self.assertEqual(worker.headers.get("Service-Worker-Allowed"), "/")
+        self.assertEqual(icon.status_code, 200)
+        self.assertTrue(icon.mimetype.startswith("image/"))
+
+
 if __name__ == "__main__":
     unittest.main()

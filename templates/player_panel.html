@@ -234,7 +234,7 @@ function queueCommanderDamage(sourcePid, delta){
   if(valueEl) valueEl.textContent = String(next);
   // Re-render row danger state
   renderCommanderDamage();
-  pushUpdate({ card_state: { commander_damage: { [sourcePid]: next } } });
+  pushUpdate({ card_state: { commander_damage: { [sourcePid]: next } } }, { key: `cd:${sourcePid}` });
 }
 
 function escapeHtml(s){
@@ -306,11 +306,22 @@ function setSyncFailedIndicator(isFailing){
 // `opts.retry` defaults to true. Only pass `{ retry: false }` for patches
 // that are NOT safe to resend blindly (e.g. pass_turn, which advances the
 // active player on every accepted call rather than converging on a value).
-// life/flags/card_state patches are absolute values, so resending the same
-// patch on retry is idempotent and safe.
+// life/flags/card_state patches are absolute values, so resending is idempotent.
+// Retries are latest-wins per `opts.key`: a newer patch for the same key
+// supersedes a pending retry, so a late retry can never overwrite newer state.
+const PUSH_MAX_BACKOFF_MS = 8000;
+const _latestPatchByKey = {};
+
+function isRetryableStatus(status){
+  return status === 429 || status >= 500;
+}
+
 async function pushUpdate(patch, opts = {}){
   const allowRetry = opts.retry !== false;
+  const key = opts.key || Object.keys(patch).sort().join(",");
+  if(allowRetry) _latestPatchByKey[key] = patch;
   const body = Object.assign({ player_id: MY_PLAYER_ID }, patch);
+  let retryable = true;
   try {
     const resp = await fetch(`/api/game/${TOKEN}/state`, {
       method: "POST",
@@ -318,33 +329,41 @@ async function pushUpdate(patch, opts = {}){
       body: JSON.stringify(body),
     });
     if(!resp.ok){
+      retryable = isRetryableStatus(resp.status);
       throw new Error(`push failed with status ${resp.status}`);
     }
     // Only now is the push confirmed.
+    if(_latestPatchByKey[key] === patch) delete _latestPatchByKey[key];
     _pushFailCount = 0;
-    setSyncFailedIndicator(false);
+    setSyncFailedIndicator(Object.keys(_latestPatchByKey).length > 0);
     const data = await resp.json();
     applyRemoteState(data);
   } catch(e){
+    console.warn("pushUpdate failed", key, e);
     _pushFailCount = Math.min(_pushFailCount + 1, 4);
     setSyncFailedIndicator(true);
-    if(allowRetry){
-      const backoffMs = Math.min(1000 * (1 << (_pushFailCount - 1)), 8000);
-      setTimeout(() => pushUpdate(patch, opts), backoffMs);
+    if(!allowRetry || !retryable){
+      if(_latestPatchByKey[key] === patch) delete _latestPatchByKey[key];
+      return;
     }
+    const backoffMs = Math.min(1000 * (1 << (_pushFailCount - 1)), PUSH_MAX_BACKOFF_MS);
+    setTimeout(() => {
+      if(_latestPatchByKey[key] === patch) pushUpdate(patch, opts);
+    }, backoffMs);
   }
 }
 
 async function poll(){
   try {
-    const resp = await fetch(`/api/game/${TOKEN}/state`);
+    const since = lastVersion >= 0 ? `?since=${lastVersion}` : "";
+    const resp = await fetch(`/api/game/${TOKEN}/state${since}`);
     if(resp.status === 404){
       const turnBadge = document.getElementById("turnBadge");
       if(turnBadge) turnBadge.textContent = "Game ended";
       clearInterval(pollInterval);
       return;
     }
-    if(resp.ok){
+    if(resp.ok && resp.status !== 204){
       const data = await resp.json();
       applyRemoteState(data);
     }
