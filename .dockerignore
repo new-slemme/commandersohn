@@ -22,9 +22,18 @@ apk/*
 !apk/android-latest.json
 !apk/app-release.apk
 
+# Agent tooling and local workspace state (not runtime)
+.opencode
+opencode.jsonc
+skills
+hooks
+
 # Large unreferenced blobs (P6)
-static/mumei.jpg
-static/saltmine-logo.png
+mumei.jpg
+saltmine-logo.png
+player-selection-mockup.png
+static/fonts/2012c863631ba71f874aba70590795a1.otf
+static/fonts/NudMotoyaExAporo_W6.ttf
 static/bootstrap.zip
 static/mtg-svg.zip
 static/*.map

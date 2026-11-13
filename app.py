@@ -11980,7 +11980,9 @@ def api_saltmine():
     scoped_participants = participants  # already loaded above; same filter
     deck_tags_cache: dict[int, dict[str, bool]] = {}
     deck_mechanics_by_id = {}
-    for deck in Deck.query.all():
+    scoped_deck_ids = {gp.deck_id for gp in scoped_participants if gp.deck_id is not None}
+    scoped_decks = Deck.query.filter(Deck.id.in_(scoped_deck_ids)).all() if scoped_deck_ids else []
+    for deck in scoped_decks:
         tags = get_deck_parsed_tags(deck, cache=deck_tags_cache)
         deck_mechanics_by_id[deck.id] = derive_deck_mechanics(tags)
 

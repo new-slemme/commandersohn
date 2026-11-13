@@ -12,8 +12,13 @@ Commander Tracker is a **Magic: The Gathering Commander (EDH) format** life trac
 
 ```
 commander-tracker/
-├── app.py                  # Main Flask app: all routes, models, and business logic (~5500 lines)
+├── app.py                  # Main Flask app: all routes, models, and business logic (~13,400 lines)
 ├── deck_import.py          # Deck parsing module (Moxfield, Archidekt, plaintext, custom sets)
+├── commander_brackets.py   # Bracket floor estimates (Commander Spellbook + Game Changers fallback)
+├── commander_media.py      # Commander art/GIF/video processing (ffmpeg, bounded)
+├── browsing.py             # Shared list filtering/sorting/pagination helpers
+├── game_timers.py          # Chess-clock / turn-timer state helpers
+├── db_backup.py            # WAL-safe rotated snapshots (startup hook + scripts/backup_db.py)
 ├── requirements.txt        # Python dependencies
 ├── Dockerfile              # Container build (python:3.11-slim)
 ├── docker-compose.yaml     # Docker Compose deployment config
@@ -22,16 +27,14 @@ commander-tracker/
 │   ├── commander.db        # SQLite database
 │   └── art/                # Card artwork cache (auto-created)
 ├── static/                 # Frontend assets (Bootstrap, custom CSS, fonts, icons, MTG SVGs)
-│   └── css/                # 14 custom CSS modules
-├── templates/              # Jinja2 HTML templates (21 files)
+│   └── css/                # base.css + light_theme.css + per-page modules (21 files)
+├── templates/              # Jinja2 HTML templates (39 files)
 │   ├── base.html           # Layout wrapper
 │   ├── life_counter.html   # Real-time game UI (~78KB, main interactive template)
 │   └── ...                 # Views for decks, games, players, pods, admin
-├── tests/                  # Python unittest test suite
-│   ├── test_api_game_state.py
-│   ├── test_compute_deck_tags.py
-│   └── test_deny_registration_request.py
-└── docs/qa/                # QA documentation and viewport testing guides
+├── tests/                  # Python unittest test suite (52 files, all passing)
+├── scripts/                # backup_db.py (cron), recompute_mmr.py (dry-run MMR replay), ops helpers
+└── docs/                   # API.md, plans/, qa/, production-operations.md
 ```
 
 ## Running the App
@@ -71,12 +74,14 @@ intentional.
 
 ## Running Tests
 
+Run in a throwaway container from the built image (the host has no Flask, the image has no
+pytest, and `app.py` creates the art dir at import — never point tests at `/data`):
+
 ```bash
-python3.11 -m pytest tests/
-# or individual files:
-python3.11 -m unittest tests/test_api_game_state.py
-python3.11 -m unittest tests/test_compute_deck_tags.py
-python3.11 -m unittest tests/test_deny_registration_request.py
+docker run --rm --network none -e COMMANDER_ART_DIR=/tmp/art -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$PWD":/work:ro -w /work commander-tracker-commander-tracker-test:latest \
+  python -m unittest discover -s tests
+# single module: ... python -m unittest tests.test_api_game_state
 ```
 
 Tests use temporary SQLite databases for isolation — no external setup needed. Each test class sets up and tears down its own database schema.
