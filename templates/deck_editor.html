@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<link href="{{ url_for('static', filename='css/deck_editor.css', v='brackets-2') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/deck_editor.css') }}" rel="stylesheet">
 
 {# Split commander into primary + optional partner #}
 {% set _full_cmd = deck.commander_name or deck.commander or '' %}
@@ -776,6 +776,25 @@
   const printPickerPreview = document.getElementById('printPickerPreview');
   let printPickerCard = null;
 
+  function showPrintPreview(src, alt) {
+    printPickerPreview.innerHTML = '';
+    if (!src) return;
+    const big = document.createElement('img');
+    big.src = src;
+    big.alt = alt;
+    printPickerPreview.appendChild(big);
+  }
+
+  // The preview rests on the selected print (or the newest one) whenever
+  // the pointer is not over a tile, so it never sticks on a stale hover.
+  function restorePrintPreview() {
+    const resting = printPickerGrid.querySelector('.print-picker-item.selected img')
+      || printPickerGrid.querySelector('.print-picker-item img');
+    showPrintPreview(resting?.src, printPickerCard || '');
+  }
+
+  printPickerGrid.addEventListener('mouseleave', restorePrintPreview);
+
   function openPrintPicker(cardName) {
     printPickerCard = cardName;
     printPickerTitle.textContent = cardName;
@@ -811,12 +830,15 @@
 
           item.append(img, label);
 
-          item.addEventListener('mouseenter', () => {
-            printPickerPreview.innerHTML = '';
-            const big = document.createElement('img');
-            big.src = p.normal || p.art_crop;
-            big.alt = cardName;
-            printPickerPreview.appendChild(big);
+          item.tabIndex = 0;
+          item.setAttribute('role', 'button');
+          item.setAttribute('aria-label', `${cardName}, ${p.set_name} #${p.collector_number}`);
+          item.addEventListener('mouseenter', () => showPrintPreview(p.normal || p.art_crop, cardName));
+          item.addEventListener('focus', () => showPrintPreview(p.normal || p.art_crop, cardName));
+          item.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            item.click();
           });
 
           item.addEventListener('click', () => {
@@ -834,6 +856,7 @@
 
           printPickerGrid.appendChild(item);
         }
+        restorePrintPreview();
       })
       .catch(() => {
         printPickerGrid.innerHTML = '<div class="search-state-msg">Failed to load prints</div>';
@@ -858,6 +881,7 @@
     printPickerGrid.querySelectorAll('.print-picker-item').forEach(el =>
       el.classList.remove('selected')
     );
+    restorePrintPreview();
   });
 
   /* ── Card detail bottom sheet ── */

@@ -50,7 +50,7 @@ from sqlalchemy import func, text, case, event, or_, false
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import aliased, contains_eager, joinedload
-from functools import wraps
+from functools import lru_cache, wraps
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -4715,6 +4715,26 @@ def _resolve_nav_scope() -> str:
     return session.get("nav_scope", "pod")
 
 
+@lru_cache(maxsize=None)
+def _static_file_version(filename: str) -> str | None:
+    try:
+        return str(int(os.path.getmtime(os.path.join(app.static_folder, filename))))
+    except OSError:
+        return None
+
+
+@app.url_defaults
+def static_cache_bust(endpoint, values):
+    # Version static URLs by file mtime (fixed per image build) so a deploy always
+    # changes the URL; hand-written ?v= tags drifted and served stale CSS via the SW.
+    if endpoint != "static" or "filename" not in values:
+        return
+    values.pop("v", None)
+    version = _static_file_version(values["filename"])
+    if version:
+        values["v"] = version
+
+
 @app.context_processor
 def inject_pod_context():
     user = get_current_user()
@@ -8442,8 +8462,9 @@ def api_cards_prints():
                 "normal": image_uris.get("normal"),
             })
         return jsonify(result)
-    except requests.RequestException as exc:
-        return jsonify({"error": str(exc)}), 502
+    except requests.RequestException:
+        app.logger.exception("Scryfall prints lookup failed for %r", name)
+        return jsonify({"error": "Scryfall unavailable"}), 502
 
 
 @app.route("/api/cards/named")

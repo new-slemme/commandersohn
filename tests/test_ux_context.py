@@ -155,7 +155,8 @@ class ServiceWorkerAssetStrategyTests(unittest.TestCase):
     def test_navigation_is_network_first(self):
         sw = self._read_sw()
         self.assertIn('event.request.mode === "navigate"', sw)
-        self.assertIn("fetch(event.request).catch(() => caches.match(event.request))", sw)
+        self.assertIn("fetch(event.request).catch(() =>", sw)
+        self.assertIn("caches.match(event.request).then((cached) => cached || caches.match(OFFLINE_URL))", sw)
 
     def test_home_page_not_in_static_assets(self):
         sw = self._read_sw()

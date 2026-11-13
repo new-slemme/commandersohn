@@ -205,9 +205,9 @@ function renderCommanderDamage(){
         <span class="cd-art-value" id="commanderDamage-${sourcePid}">${current}</span>
         <span class="cd-art-name">${escapeHtml(opponent.player_name)}</span>
         <div class="cd-art-controls">
-          <button class="cd-btn" type="button" data-source-pid="${sourcePid}" data-delta="-1">−1</button>
-          <button class="cd-btn cd-btn-plus" type="button" data-source-pid="${sourcePid}" data-delta="1">+1</button>
-          <button class="cd-btn cd-btn-plus" type="button" data-source-pid="${sourcePid}" data-delta="5">+5</button>
+          <button class="cd-btn" type="button" data-source-pid="${sourcePid}" data-delta="-1" aria-label="Remove 1 commander damage from ${escapeHtml(opponent.player_name)}">−1</button>
+          <button class="cd-btn cd-btn-plus" type="button" data-source-pid="${sourcePid}" data-delta="1" aria-label="Add 1 commander damage from ${escapeHtml(opponent.player_name)}">+1</button>
+          <button class="cd-btn cd-btn-plus" type="button" data-source-pid="${sourcePid}" data-delta="5" aria-label="Add 5 commander damage from ${escapeHtml(opponent.player_name)}">+5</button>
         </div>
       </div>
     `;

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% from '_player_picture.html' import avatar with context %}
-    <link href="{{ url_for('static', filename='css/decks.css', v='tags-notice-2') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/decks.css') }}" rel="stylesheet">
 
 {% set ns = namespace(total_decks=listing_summary.count, total_wins=listing_summary.wins, total_games=listing_summary.games, best_games=listing_summary.best_games, best_name=listing_summary.best_name) %}
 {% set overall_wr = listing_summary.winrate %}

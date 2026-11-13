@@ -1679,10 +1679,18 @@ body.sigtaara-ui .h4 {
 
 /* Larger touch targets for source row buttons */
 .player-salt-card-logic .counter-chip-btn{
+  position:relative;
   width:1.7rem;
   height:1.7rem;
   min-width:1.7rem;
   font-size:.85rem;
+}
+
+/* Invisible hit-area extension (~40px) without growing the dense row */
+.player-salt-card-logic .counter-chip-btn::before{
+  content:"";
+  position:absolute;
+  inset:-6px;
 }
 
 /* Reset button – full width */

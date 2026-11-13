@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline · EDH Son</title>
+  <link href="/static/bootstrap.min.css" rel="stylesheet">
+  <style>
+    /* Self-contained: base.css is deliberately not precached, so mirror its dark tokens here. */
+    :root { --darkest: #10121a; --darker: #171a26; --font-base: #8f99c5; --border-color: rgba(143,153,197,0.25); --radius-lg: 18px; }
+    body { background: var(--darkest); color: var(--font-base); }
+    .offline-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .offline-card { max-width: 420px; text-align: center; padding: 32px 24px; background: var(--darker); border: 1px solid var(--border-color); border-radius: var(--radius-lg); }
+    .offline-card img { width: 72px; height: 72px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <main class="offline-shell">
+    <div class="offline-card" role="status">
+      <img src="/static/icons/mtg-192.png" alt="">
+      <h1 class="h4">You're offline</h1>
+      <p>This page needs a connection. Games already open in another tab keep their changes and sync once you're back online.</p>
+      <button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button>
+    </div>
+  </main>
+</body>
+</html>

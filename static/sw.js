@@ -1,12 +1,14 @@
 // EDH Son PWA Service Worker
-const CACHE_NAME = "edh-son-v6";
+const CACHE_NAME = "edh-son-v7";
+const OFFLINE_URL = "/static/offline.html";
 
-// Immutable vendored and icon assets — cache-first, long-lived.
+// Precached on install: vendored assets, icons and the offline fallback page.
 const STATIC_ASSETS = [
   "/static/bootstrap.min.css",
   "/static/bootstrap.bundle.min.js",
   "/static/icons/mtg-192.png",
-  "/static/icons/mtg-512.png"
+  "/static/icons/mtg-512.png",
+  OFFLINE_URL
 ];
 
 self.addEventListener("install", (event) => {
@@ -40,7 +42,9 @@ self.addEventListener("fetch", (event) => {
   // does not get stuck behind the PWA cache. Fall back to cache offline.
   if (event.request.mode === "navigate" || (event.request.headers.get("accept") || "").includes("text/html")) {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match(event.request))
+      fetch(event.request).catch(() =>
+        caches.match(event.request).then((cached) => cached || caches.match(OFFLINE_URL))
+      )
     );
     return;
   }

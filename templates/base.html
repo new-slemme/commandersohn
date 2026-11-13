@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest', v='landscape1') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/CommanderSohn-Logo.png') }}">
     <meta name="theme-color" content="{{ '#f5efe3' if use_light_theme else '#10121a' }}">
     <title>{% block title %}EDH Son{% endblock %}</title>
@@ -14,17 +14,17 @@
     {% block social_meta %}{% endblock %}
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <link href="{{ url_for('static', filename='bootstrap.min.css') }}" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/base.css', v='fullwidth1') }}" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/player_picture.css', v='2') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/base.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/player_picture.css') }}" rel="stylesheet">
     {% if use_light_theme %}
-    <link href="{{ url_for('static', filename='css/light_theme.css', v='p1') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/light_theme.css') }}" rel="stylesheet">
     {% endif %}
     {% if request.endpoint not in ['life_counter', 'player_panel', 'play_game'] %}
-    <link href="{{ url_for('static', filename='css/browse.css', v='test-filters-1') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/browse.css') }}" rel="stylesheet">
     {% endif %}
-    <link href="{{ url_for('static', filename='css/browsing.css', v='fullwidth1') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/commander_motion.css', v='1') }}" rel="stylesheet">
-  <script src="{{ url_for('static', filename='js/commander_motion.js', v='1') }}" defer></script>
+    <link href="{{ url_for('static', filename='css/browsing.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/commander_motion.css') }}" rel="stylesheet">
+  <script src="{{ url_for('static', filename='js/commander_motion.js') }}" defer></script>
 </head>
 
 <body class="{% if request.endpoint not in ['life_counter', 'player_panel', 'play_game'] %}site-polish {% endif %}browsing-shell {% if session.get('user_id') and request.endpoint in ['index', 'players', 'decks', 'games'] %}browse-page{% endif %} {% if use_sigtaara %}sigtaara-ui{% endif %}" data-nav-scope="{{ nav_scope }}">
@@ -318,7 +318,7 @@
 {% endif %}
 
 <script src="{{ url_for('static', filename='bootstrap.bundle.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/app.js', v='test-filters-1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 
 <script>
   if ('serviceWorker' in navigator) {

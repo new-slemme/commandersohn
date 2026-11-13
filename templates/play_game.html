@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% from '_player_picture.html' import avatar with context %}
-    <link href="{{ url_for('static', filename='css/play_game.css', v='avatar-picker-2') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/play_game.css') }}" rel="stylesheet">
 
 <div class="container pg-wrap">
 
@@ -750,5 +750,5 @@
   updateMmrPreview();
 </script>
 
-<script src="{{ url_for('static', filename='js/player_picker.js', v='2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/player_picker.js') }}" defer></script>
 {% endblock %}

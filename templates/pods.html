@@ -36,7 +36,7 @@
               {% if pod.id in manageable_pod_ids %}
               <form method="post" action="{{ url_for('update_pod_name', pod_id=pod.id) }}" class="d-flex gap-2 mt-2">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                <input class="form-control form-control-sm" type="text" name="name" value="{{ pod.name }}" maxlength="100" required>
+                <input class="form-control form-control-sm" type="text" name="name" value="{{ pod.name }}" maxlength="100" aria-label="Pod name for {{ pod.name }}" required>
                 <button class="btn btn-sm btn-outline-light" type="submit">Save name</button>
               </form>
               {% endif %}
@@ -90,8 +90,8 @@
       <form method="post" action="{{ url_for('create_pod') }}" class="row g-2">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="col-12">
-          <label class="form-label">Pod name</label>
-          <input class="form-control" name="name" required>
+          <label class="form-label" for="newPodName">Pod name</label>
+          <input class="form-control" id="newPodName" name="name" required>
         </div>
         {% if is_admin %}<div class="col-12">
           <label class="form-label">Slug (optional)</label>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% from '_player_picture.html' import avatar with context %}
-    <link href="{{ url_for('static', filename='css/games.css', v='match-cards-1') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/games.css') }}" rel="stylesheet">
 
 {# Mana symbol SVG helper #}
 {% macro mana_svg(letter) -%}

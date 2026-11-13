@@ -1114,8 +1114,8 @@
   transform: translate(-50%, -50%);
   width: min(96vw, 760px);
   max-height: 85vh;
-  background: #1a1d2e;
-  border: 1px solid rgba(143,153,197,0.3);
+  background: var(--darker);
+  border: 1px solid var(--border-color-strong);
   border-radius: var(--radius-sm);
   z-index: 1051;
   flex-direction: column;
@@ -1131,7 +1131,7 @@
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
-  border-bottom: 1px solid rgba(143,153,197,0.2);
+  border-bottom: 1px solid var(--border-color-subtle);
   flex-shrink: 0;
 }
 
@@ -1154,7 +1154,7 @@
   cursor: pointer;
 }
 
-.print-picker-close:hover { color: #fff; }
+.print-picker-close:hover { color: var(--font-base); }
 
 .print-picker-body {
   display: flex;
@@ -1182,13 +1182,16 @@
   background: rgba(0,0,0,0.3);
 }
 
-.print-picker-item:hover {
+.print-picker-item:hover,
+.print-picker-item:focus-visible {
   transform: scale(1.04);
-  border-color: rgba(143,153,197,0.5);
+  border-color: var(--border-color-strong);
+  outline: none;
 }
 
 .print-picker-item.selected {
-  border-color: #4a90d9;
+  border-color: var(--font-highlight);
+  box-shadow: 0 0 0 1px var(--font-highlight);
 }
 
 .print-picker-item img {
