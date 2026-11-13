@@ -223,22 +223,20 @@ Complete and machine-checked. `auth` values:
 | `POST` | `/api/game/{token}/state` | token |
 | `GET` | `/api/join/{token}` | token |
 | `POST` | `/api/join/{token}` | token |
-| `GET` | `/api/card-art` | public |
-| `GET` | `/api/gallery-image` | public |
-| `GET` | `/api/cards/autocomplete` | public |
-| `GET` | `/api/cards/named` | public |
+| `GET` | `/api/card-art` | auth |
+| `GET` | `/api/gallery-image` | auth |
+| `GET` | `/api/cards/autocomplete` | auth |
+| `GET` | `/api/cards/named` | auth |
 | `GET` | `/api/cards/prints` | auth |
 | `GET` | `/api/ccauto/sets` | auth |
 | `GET` | `/api/ccauto/sets/{set_name}` | auth |
-| `POST` | `/api/commander-bracket` | public |
+| `POST` | `/api/commander-bracket` | auth |
 | `POST` | `/api/deck-import-parse` | auth |
 | `POST` | `/api/deck-import-preview` | auth |
 
-> **Known inconsistency.** `/api/cards/prints` and `/api/ccauto/*` require a session while their
-> sibling card lookups (`/api/card-art`, `/api/cards/autocomplete`, `/api/cards/named`) do not.
-> The table above records what the server *does*. Whether the card/gallery endpoints should be
-> uniformly public or uniformly authenticated is an open product decision — changing it widens or
-> narrows access to the custom gallery data and should be decided deliberately, not by drift.
+> All card, gallery and bracket lookups require a session (decided 2026-11-14): they trigger
+> outbound Scryfall/Spellbook/gallery calls and `/api/card-art` writes to disk, so anonymous access
+> allowed anyone to exhaust upstream quotas, worker threads and storage.
 
 ---
 
@@ -1294,14 +1292,14 @@ them on the finished game, pass this token as `game_token` when you `POST /api/g
 
 | Route | Auth | Notes |
 |---|---|---|
-| `GET /api/card-art?name=` | public | `{image, failure_reason, error_code}`; `404` when not found |
-| `GET /api/gallery-image?path=` | public | Raw image bytes |
-| `GET /api/cards/autocomplete?q=&source=` | public | `{"data": ["name", …]}`; `source` is `scryfall`, `custom`, or `all` |
-| `GET /api/cards/named?exact=` | public | Scryfall or gallery card JSON; `400` without `exact` |
+| `GET /api/card-art?name=` | auth | `{image, failure_reason, error_code}`; `404` when not found |
+| `GET /api/gallery-image?path=` | auth | Raw image bytes |
+| `GET /api/cards/autocomplete?q=&source=` | auth | `{"data": ["name", …]}`; `source` is `scryfall`, `custom`, or `all` |
+| `GET /api/cards/named?exact=` | auth | Scryfall or gallery card JSON; `400` without `exact` |
 | `GET /api/cards/prints?name=` | **auth** | `[{id, set, set_name, collector_number, art_crop, normal}]` |
 | `GET /api/ccauto/sets` | **auth** | Custom gallery sets |
 | `GET /api/ccauto/sets/{set_name}` | **auth** | Cards in a set |
-| `POST /api/commander-bracket` | public | `{cards: []}` or `{decklist_text}` → explainable estimate; see below |
+| `POST /api/commander-bracket` | auth | `{cards: []}` or `{decklist_text}` → explainable estimate; see below |
 | `POST /api/deck-import-parse` | auth | `{raw_import}` → commander(s), `sections`, `decklist_text` |
 | `POST /api/deck-import-preview` | auth | `{raw_import}` → commander(s) only |
 

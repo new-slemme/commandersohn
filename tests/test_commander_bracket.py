@@ -6,6 +6,22 @@ import app
 import commander_brackets as brackets
 
 
+def logged_in_client():
+    """Test client with a real session; bracket lookups are no longer anonymous."""
+    import uuid
+    with app.app.app_context():
+        app.db.create_all()
+        user = app.User(username=f"bracket-{uuid.uuid4().hex[:8]}", display_name="Bracket",
+                        password_hash="x", is_active=True)
+        app.db.session.add(user)
+        app.db.session.commit()
+        user_id = user.id
+    client = app.app.test_client()
+    with client.session_transaction() as session:
+        session["user_id"] = user_id
+    return client
+
+
 def card(name, **flags):
     return {'card': {'name': name}, 'quantity': 1, 'banned': False,
             'gameChanger': name.casefold() in brackets.GAME_CHANGERS,
@@ -108,7 +124,7 @@ class CommanderBracketTests(unittest.TestCase):
             self.assertEqual(r['bracket'], 3)
 
     def test_endpoint_validation(self):
-        client = app.app.test_client()
+        client = logged_in_client()
         for payload in [[], {'cards': [None]}, {'cards': 'x'}, {'cards': ['x'] * 601}, {'cards': [], 'declared_bracket': True}, {'cards': [], 'declared_bracket': 3.5}, {'decklist_text': '1 Island', 'commanders': 'x'}]:
             with self.subTest(payload=str(payload)[:60]):
                 self.assertEqual(client.post('/api/commander-bracket', json=payload).status_code, 400)

@@ -6,6 +6,22 @@ from unittest.mock import patch
 import app
 
 
+def logged_in_client():
+    """Test client with a real session; bracket lookups are no longer anonymous."""
+    import uuid
+    with app.app.app_context():
+        app.db.create_all()
+        user = app.User(username=f"bracket-{uuid.uuid4().hex[:8]}", display_name="Bracket",
+                        password_hash="x", is_active=True)
+        app.db.session.add(user)
+        app.db.session.commit()
+        user_id = user.id
+    client = app.app.test_client()
+    with client.session_transaction() as session:
+        session["user_id"] = user_id
+    return client
+
+
 class ComputeDeckTagsTests(unittest.TestCase):
     def test_lookup_failure_does_not_abort_other_tag_detection(self):
         lookup_payloads = {
@@ -50,7 +66,7 @@ class ComputeCommanderBracketTests(unittest.TestCase):
         self.assertIsNone(result["bracket"])
 
     def test_api_supports_cards_and_text(self):
-        client = app.app.test_client()
+        client = logged_in_client()
 
         by_cards = client.post(
             "/api/commander-bracket",

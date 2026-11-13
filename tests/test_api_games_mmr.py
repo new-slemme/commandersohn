@@ -104,6 +104,129 @@ class ApiGamesMmrTests(unittest.TestCase):
             parts = app.GameParticipant.query.filter_by(game_id=game.id).all()
             self.assertTrue(all(part.mmr_delta is not None for part in parts))
 
+    def _login_and_add_borrow_targets(self):
+        admin_id, p1_id, p2_id, d1_id, d2_id = self._seed()
+        pod = app.Pod.query.filter_by(slug=app.DEFAULT_POD_SLUG).one()
+        other_pod = app.Pod(name="Other Pod", slug="other-pod", is_active=True)
+        p3 = app.Player(name="Podmate")
+        outsider = app.Player(name="Outsider")
+        app.db.session.add_all([other_pod, p3, outsider])
+        app.db.session.flush()
+        d3 = app.Deck(name="Podmate Deck", commander="Cmd 3", player_id=p3.id)
+        foreign = app.Deck(name="Foreign Deck", commander="Cmd 4", player_id=outsider.id)
+        app.db.session.add_all([
+            d3, foreign,
+            app.PodMembership(pod_id=pod.id, player_id=p3.id),
+            app.PodMembership(pod_id=other_pod.id, player_id=outsider.id),
+        ])
+        app.db.session.commit()
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = admin_id
+        return client, p1_id, p2_id, d1_id, d3.id, foreign.id
+
+    def _post_borrow(self, client, p1_id, d1_id, p2_id, borrowed_deck_id):
+        return client.post("/api/games", json={
+            "winner_id": p1_id,
+            "participants": [
+                {"player_id": p1_id, "deck_id": d1_id, "seat_position": 1},
+                {"player_id": p2_id, "deck_id": borrowed_deck_id, "seat_position": 2, "borrow": True},
+            ],
+        })
+
+    def test_borrowing_deck_from_another_pod_is_rejected_and_mmr_untouched(self):
+        with app.app.app_context():
+            client, p1_id, p2_id, d1_id, _, foreign_id = self._login_and_add_borrow_targets()
+
+            response = self._post_borrow(client, p1_id, d1_id, p2_id, foreign_id)
+
+            self.assertIn(response.status_code, (400, 403), response.get_data(as_text=True))
+            self.assertEqual(app.Game.query.count(), 0)
+            foreign = app.db.session.get(app.Deck, foreign_id)
+            self.assertIn(foreign.mmr, (None, app.STARTING_MMR))
+
+    def test_borrowing_podmate_deck_records_lender(self):
+        with app.app.app_context():
+            client, p1_id, p2_id, d1_id, d3_id, _ = self._login_and_add_borrow_targets()
+            lender_id = app.db.session.get(app.Deck, d3_id).player_id
+
+            response = self._post_borrow(client, p1_id, d1_id, p2_id, d3_id)
+
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            row = app.GameParticipant.query.filter_by(player_id=p2_id).one()
+            self.assertEqual(row.borrowed_from_player_id, lender_id)
+
+    def test_same_deck_twice_in_one_game_is_rejected(self):
+        with app.app.app_context():
+            client, p1_id, p2_id, d1_id, _, _ = self._login_and_add_borrow_targets()
+
+            response = self._post_borrow(client, p1_id, d1_id, p2_id, d1_id)
+
+            self.assertEqual(response.status_code, 400, response.get_data(as_text=True))
+            self.assertEqual(app.Game.query.count(), 0)
+
+    def _record(self, client, winner, p1_id, d1_id, p2_id, d2_id, date=None):
+        payload = {
+            "winner_id": winner,
+            "participants": [
+                {"player_id": p1_id, "deck_id": d1_id, "seat_position": 1},
+                {"player_id": p2_id, "deck_id": d2_id, "seat_position": 2},
+            ],
+        }
+        if date:
+            payload["date"] = date
+        response = client.post("/api/games", json=payload)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return response.get_json()["id"]
+
+    def _admin_client(self):
+        admin_id, p1_id, p2_id, d1_id, d2_id = self._seed()
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = admin_id
+            session["_csrf_token"] = "t"
+        return client, p1_id, p2_id, d1_id, d2_id
+
+    def test_deleting_only_game_restores_starting_mmr(self):
+        with app.app.app_context():
+            client, p1_id, p2_id, d1_id, d2_id = self._admin_client()
+            game_id = self._record(client, p1_id, p1_id, d1_id, p2_id, d2_id)
+
+            response = client.post(f"/games/{game_id}/delete", data={"_csrf_token": "t"})
+
+            self.assertEqual(response.status_code, 302)
+            app.db.session.expire_all()
+            for deck_id in (d1_id, d2_id):
+                deck = app.db.session.get(app.Deck, deck_id)
+                self.assertEqual(deck.mmr, app.STARTING_MMR)
+                self.assertEqual(json.loads(deck.mmr_history_json), [])
+
+    def test_api_delete_drops_history_entry_and_keeps_later_points_consistent(self):
+        with app.app.app_context():
+            client, p1_id, p2_id, d1_id, d2_id = self._admin_client()
+            first = self._record(client, p1_id, p1_id, d1_id, p2_id, d2_id)
+            second = self._record(client, p2_id, p1_id, d1_id, p2_id, d2_id)
+
+            response = client.delete(f"/api/games/{first}")
+
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            app.db.session.expire_all()
+            for deck_id in (d1_id, d2_id):
+                deck = app.db.session.get(app.Deck, deck_id)
+                history = json.loads(deck.mmr_history_json)
+                self.assertEqual([entry["game_id"] for entry in history], [second])
+                self.assertEqual(history[-1]["mmr_after"], deck.mmr)
+                self.assertEqual(deck.mmr, app.STARTING_MMR + history[-1]["delta"])
+
+    def test_history_entry_uses_game_date_not_insert_time(self):
+        with app.app.app_context():
+            client, p1_id, p2_id, d1_id, d2_id = self._admin_client()
+            self._record(client, p1_id, p1_id, d1_id, p2_id, d2_id, date="2025-03-01")
+
+            history = json.loads(app.db.session.get(app.Deck, d1_id).mmr_history_json)
+
+            self.assertTrue(history[0]["date"].startswith("2025-03-01"), history[0]["date"])
+
 
 if __name__ == "__main__":
     unittest.main()

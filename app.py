@@ -989,7 +989,7 @@ def _apply_mmr_for_game(game, participant_rows, winner_player_id) -> None:
             "game_id": game.id,
             "delta": delta,
             "mmr_after": new_mmr,
-            "date": datetime.utcnow().isoformat(),
+            "date": (game.date or datetime.utcnow()).isoformat(),
         })
         deck.mmr = new_mmr
         deck.mmr_history_json = json.dumps(history)
@@ -997,6 +997,30 @@ def _apply_mmr_for_game(game, participant_rows, winner_player_id) -> None:
     game.mmr_deltas_json = json.dumps(
         [{"deck_id": did, "delta": d} for did, d in zip(deck_ids, mmr_deltas)]
     )
+
+
+def _revert_mmr_for_game(game_id: int) -> None:
+    """Undo a game's MMR effect before it is deleted; the caller commits.
+
+    Later history points are shifted by the same delta so each deck's sparkline
+    stays continuous. Later games' own deltas are not recomputed (that needs a
+    full chronological replay; see scripts/recompute_mmr.py).
+    """
+    for row in GameParticipant.query.filter_by(game_id=game_id).all():
+        deck = db.session.get(Deck, row.deck_id) if row.deck_id else None
+        if deck is None or row.mmr_delta is None:
+            continue
+        history = json.loads(deck.mmr_history_json or "[]")
+        index = next((i for i, e in enumerate(history) if e.get("game_id") == game_id), None)
+        delta = history[index]["delta"] if index is not None else row.mmr_delta
+        remaining = [
+            entry if index is None or i < index
+            else {**entry, "mmr_after": max(MMR_FLOOR, entry["mmr_after"] - delta)}
+            for i, entry in enumerate(history)
+            if i != index
+        ]
+        deck.mmr = max(MMR_FLOOR, deck.mmr - delta)
+        deck.mmr_history_json = json.dumps(remaining)
 
 
 # -------------------------
@@ -4866,11 +4890,6 @@ def require_login():
             "api_forgot_password",
             "api_reset_password",
             "api_verify_email",
-            "api_card_art",
-            "api_gallery_image",
-            "api_cards_autocomplete",
-            "api_cards_named",
-            "api_commander_bracket",
             "api_game_state",
             "api_join_get",
             "api_join_claim",
@@ -7174,6 +7193,7 @@ def delete_game(game_id):
     if not g:
         abort(404)
 
+    _revert_mmr_for_game(game_id)
     # delete participants first (FKs)
     GameParticipant.query.filter_by(game_id=game_id).delete()
     db.session.delete(g)
@@ -8590,7 +8610,12 @@ def api_homepage():
     # history-inflated per-player totals below. Each game has exactly one winner,
     # so summing historical_wins yields the distinct pre-wipe game count.
     historical_games = sum((p.historical_wins or 0) for p in players)
-    total_games = Game.query.count() + historical_games
+    scoped_games = (
+        Game.query.filter(Game.pod_id == active_pod.id)
+        if active_pod
+        else Game.query.filter(Game.pod_id.in_(accessible_pod_ids(current_user) or {-1}))
+    )
+    total_games = scoped_games.count() + historical_games
 
     wins_by_player = dict(
         db.session.query(Game.winner_id, func.count(Game.id))
@@ -8613,7 +8638,7 @@ def api_homepage():
     player_stats.sort(key=lambda x: (-x["wins"], -x["winrate"]))
 
     last_game_data = None
-    last_game = Game.query.order_by(Game.date.desc()).first()
+    last_game = scoped_games.order_by(Game.date.desc()).first()
     if last_game:
         winner_part = GameParticipant.query.filter_by(
             game_id=last_game.id, player_id=last_game.winner_id
@@ -9254,7 +9279,8 @@ def cancel_game():
                 db.session.delete(active_game_rec)
                 db.session.commit()
         except Exception:
-            pass
+            db.session.rollback()
+            app.logger.exception("Unable to delete active game %s", game_token)
     # Drop the active game from session
     session.pop("game_participants", None)
     session.pop("active_player_id", None)
@@ -9658,7 +9684,8 @@ def end_game():
                 db.session.delete(active_game_rec)
                 db.session.commit()
         except Exception:
-            pass
+            db.session.rollback()
+            app.logger.exception("Unable to delete active game %s", game_token)
 
     session.pop("game_participants", None)
     session.pop("active_player_id", None)
@@ -10687,6 +10714,7 @@ def _api_parse_manual_game_payload(payload: dict, current_user: User) -> tuple[d
 
     normalized_participants = []
     seen_player_ids = set()
+    seen_deck_ids = set()
     participant_life_history_by_player: dict[int, list] = {}
     for index, participant_raw in enumerate(participants_raw):
         if not isinstance(participant_raw, dict):
@@ -10706,7 +10734,10 @@ def _api_parse_manual_game_payload(payload: dict, current_user: User) -> tuple[d
             return None, (jsonify({"error": "participant deck must belong to participant player"}), 400)
         if player_id in seen_player_ids:
             return None, (jsonify({"error": "Duplicate players are not allowed"}), 400)
+        if deck_id in seen_deck_ids:
+            return None, (jsonify({"error": "A deck can only be played once per game"}), 400)
         seen_player_ids.add(player_id)
+        seen_deck_ids.add(deck_id)
         if seat_position is None:
             seat_position = index + 1
         if not isinstance(seat_position, int) or seat_position < 1 or seat_position > 6:
@@ -10722,6 +10753,7 @@ def _api_parse_manual_game_payload(payload: dict, current_user: User) -> tuple[d
             "player_id": player_id,
             "deck_id": deck_id,
             "seat_position": seat_position,
+            "borrowed_from_player_id": deck.player_id if deck.player_id != player_id else None,
         })
 
     if winner_id not in seen_player_ids:
@@ -12774,6 +12806,12 @@ def api_games_list():
             for participant in parsed_payload["participants"]
         ):
             return jsonify({"error": "Participant is not in the active pod"}), 403
+        if any(
+            participant["borrowed_from_player_id"] is not None
+            and participant["borrowed_from_player_id"] not in allowed_player_ids
+            for participant in parsed_payload["participants"]
+        ):
+            return jsonify({"error": "Borrowed deck owner is not in the active pod"}), 403
 
         game = Game(
             winner_id=parsed_payload["winner_id"],
@@ -12816,6 +12854,7 @@ def api_games_list():
                 player_id=participant["player_id"],
                 deck_id=participant["deck_id"],
                 seat_position=participant["seat_position"],
+                borrowed_from_player_id=participant["borrowed_from_player_id"],
                 flags_json=participant_flags_json,
                 salt_count=int(hot_fields["salt_count"]),
                 mana_fucked=bool(hot_fields["mana_fucked"]),
@@ -12916,6 +12955,7 @@ def api_game_detail(game_id):
     if request.method == "DELETE":
         if not current_user.is_admin:
             return jsonify({"error": "Forbidden"}), 403
+        _revert_mmr_for_game(game_id)
         GameParticipant.query.filter_by(game_id=game_id).delete()
         db.session.delete(game)
         db.session.commit()
