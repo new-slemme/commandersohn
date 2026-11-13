@@ -24,6 +24,10 @@ import sqlite3
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+import db_backup  # noqa: E402
+
 DB_FILE = os.getenv("COMMANDER_DB_FILE", os.path.join(REPO_ROOT, "data", "commander.db"))
 BACKUP_KEEP = int(os.getenv("BACKUP_KEEP", "96"))  # e.g. 96 = 48h at 30-min cadence
 
@@ -34,46 +38,18 @@ def main() -> int:
         return 1
 
     backups_dir = os.path.join(os.path.dirname(DB_FILE), "backups")
-    os.makedirs(backups_dir, exist_ok=True)
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%SZ")
-    dest = os.path.join(backups_dir, f"commander-{stamp}.db")
-
-    src = sqlite3.connect(f"file:{DB_FILE}?mode=ro", uri=True)
+    db_stem = os.path.splitext(os.path.basename(DB_FILE))[0]
     try:
-        dst = sqlite3.connect(dest)
-        try:
-            src.backup(dst)  # consistent snapshot across WAL
-        finally:
-            dst.close()
-        # verify the snapshot opens and passes integrity_check
-        check = sqlite3.connect(f"file:{dest}?mode=ro", uri=True)
-        try:
-            ok = check.execute("PRAGMA integrity_check").fetchone()[0]
-        finally:
-            check.close()
-        if ok != "ok":
-            print(f"[backup] integrity check FAILED on {dest}: {ok}", file=sys.stderr)
-            return 2
-    finally:
-        src.close()
-
-    # rotate: keep the newest BACKUP_KEEP snapshots
-    snaps = sorted(
-        (os.path.join(backups_dir, f) for f in os.listdir(backups_dir)
-         if f.startswith("commander-") and f.endswith(".db")),
-        key=os.path.getmtime,
-        reverse=True,
-    )
-    removed = 0
-    for stale in snaps[BACKUP_KEEP:]:
-        try:
-            os.remove(stale)
-            removed += 1
-        except OSError:
-            pass
+        # legacy_prefix lets pre-2026-11 "commander-<stamp>.db" files age out of this pool.
+        dest = db_backup.take_snapshot(
+            DB_FILE, backups_dir, f"cron-{db_stem}", BACKUP_KEEP, legacy_prefix=db_stem
+        )
+    except (RuntimeError, OSError, sqlite3.Error) as exc:
+        print(f"[backup] FAILED: {exc}", file=sys.stderr)
+        return 2
 
     print(f"[backup] {datetime.datetime.now(datetime.timezone.utc).isoformat()} -> {dest} "
-          f"(kept {min(len(snaps), BACKUP_KEEP)}, pruned {removed})")
+          f"(keep {BACKUP_KEEP})")
     return 0
 
 

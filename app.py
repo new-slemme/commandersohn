@@ -37,6 +37,7 @@ import sys
 import tempfile
 import threading
 import time
+import db_backup
 import game_timers
 import warnings
 from urllib.parse import quote
@@ -1407,39 +1408,15 @@ def backup_database_on_startup():
             if not has_data:
                 return
             backups_dir = os.path.join(os.path.dirname(db_path) or ".", "backups")
-            os.makedirs(backups_dir, exist_ok=True)
-            # Use the source DB stem (e.g. "commander" or "commander-test") as prefix so
-            # the stable and test containers each manage their own backup set in the shared dir.
+            # Own prefix per channel ("startup-commander", "startup-commander-test") so
+            # neither cron nor the other container can rotate these snapshots away.
             db_stem = os.path.splitext(os.path.basename(db_path))[0]
-            existing = [
-                os.path.join(backups_dir, f) for f in os.listdir(backups_dir)
-                if f.startswith(db_stem + "-") and f.endswith(".db")
-            ]
-            newest_age = min(
-                (time.time() - os.path.getmtime(p) for p in existing), default=None
-            )
+            prefix = f"startup-{db_stem}"
+            newest_age = db_backup.newest_snapshot_age(backups_dir, prefix)
             if newest_age is not None and newest_age < STARTUP_BACKUP_MIN_INTERVAL_SECONDS:
                 # Another worker (or a very recent restart) already snapshotted.
                 return
-            stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%SZ")
-            dest = os.path.join(backups_dir, f"{db_stem}-{stamp}.db")
-            dst = sqlite3.connect(dest)
-            try:
-                src.backup(dst)  # online backup API — consistent across WAL
-            finally:
-                dst.close()
-            # Rotate: keep the newest STARTUP_BACKUP_KEEP snapshots for this channel.
-            snaps = sorted(
-                (os.path.join(backups_dir, f) for f in os.listdir(backups_dir)
-                 if f.startswith(db_stem + "-") and f.endswith(".db")),
-                key=os.path.getmtime,
-                reverse=True,
-            )
-            for stale in snaps[STARTUP_BACKUP_KEEP:]:
-                try:
-                    os.remove(stale)
-                except OSError:
-                    pass
+            dest = db_backup.take_snapshot(db_path, backups_dir, prefix, STARTUP_BACKUP_KEEP)
             app.logger.info("startup DB backup written: %s", dest)
         finally:
             src.close()
