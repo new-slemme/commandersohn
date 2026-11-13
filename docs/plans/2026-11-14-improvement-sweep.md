@@ -101,3 +101,27 @@ UI verification: life-counter screenshot with all players (AGENTS.md checklist) 
 1. Approve the order (Wave 0 → 1 → 2 → 3 → 4), or reprioritize.
 2. Sign-off for: orphan-sidecar cleanup (O2), stable compose env change (O3), removing stray tracked files (H2), APK/history strategy (H3).
 3. B4/B5: reverse-on-delete only, or also run a full chronological MMR recompute over history?
+
+---
+
+## Status — 2026-11-14 (end of session)
+
+Done on `test` (443+ tests green, verified on :5001):
+`d163429` Wave 0 (O1, O2 code, O4) · `56b1e37` Wave 1 (B1–B7) · `d359507` Wave 2 (F1–F3, plus
+public `/sw.js` + `/favicon.ico`) · `3a1190d` Wave 3 (U1–U4) · `0fad7f3` Wave 4 (H1, H4, H7).
+
+Findings corrected during execution:
+- F1: `syncPushFlagsForPlayer` is dead code — host flags are submitted at game end, not pushed live;
+  only pass-turn was at risk.
+- U1: the April screenshots predate the current picker; the blank Island grid no longer reproduces.
+- U2: `admin_users.html` and `play_game.html` inputs were already labelled.
+- B5 drift: a dry-run replay of a production snapshot found **0** decks differing (46 rated games).
+
+Deliberately not done:
+- B8: rejecting unversioned sessions (would log out old cookies and break the test-login pattern);
+  logout-via-GET CSRF (impact is a forced logout only).
+- H5 (needs a change in `~/mine/css-design`), H6 (large; do per page), H9 (product decisions).
+
+Awaiting sign-off: O2 orphan sidecar cleanup in the stable backups dir, O3 stable env vars,
+H2 `git rm` of stray files, H3 APK/history strategy, promotion of `test` → `main`
+(the cron backup fix only takes effect once the stable checkout has the new `scripts/backup_db.py`).
