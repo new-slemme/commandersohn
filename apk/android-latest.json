@@ -1,12 +1,12 @@
 {
   "applicationId": "de.slemme.edhcompanion",
-  "versionCode": 66,
-  "versionName": "2.4.0.0",
+  "versionCode": 67,
+  "versionName": "2.4.1.0",
   "minSupportedVersionCode": 6,
   "releaseChannel": "stable",
-  "artifactFileName": "edh-son-2.4.0.0+66.apk",
-  "artifactPath": "apk/edh-son-2.4.0.0+66.apk",
-  "sha256": "5df3c096bf0a7dbd9b32bae3b48959007cc282d8882f8f2937c1e780eccaef17",
-  "publishedAt": "2026-10-26T23:20:26.787313994Z",
-  "notes": "Version 2.4.0.0 — Play setup and player avatars\n\nPlay now has a unified setup layout with profile-picture player selection,\nconsistent seat and deck cards, grouped game options, and a fixed Start Game button.\nThe full player picker blocks duplicates and supports clearing a seat.\nSelections survive rotation, with a two-column layout on wider screens.\nQuick picks use recent-player ordering when supported by the server,\nwith alphabetical ordering on older servers."
+  "artifactFileName": "edh-son-2.4.1.0+67.apk",
+  "artifactPath": "apk/edh-son-2.4.1.0+67.apk",
+  "sha256": "48eb48d5f4b62b8c3c277200cfdd3475eab58adf04eeb09b09f28134d5e1cd78",
+  "publishedAt": "2026-12-16T19:36:22.309270387Z",
+  "notes": "Version 2.4.1.0 — Smoother sync and offline access\n\n- Game sync uses less background network activity and handles connection problems more smoothly.\n- Offline setup and backups are more responsive and better preserve recent changes.\n- Update checks avoid repeated work after rotation and provide more reliable new-version notifications."
 }
