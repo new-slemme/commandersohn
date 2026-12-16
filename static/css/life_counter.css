@@ -1852,3 +1852,23 @@ body.sigtaara-ui .h4 {
 .landscape-intro h1{ font-size:1.8rem; margin-bottom:16px; }
 .landscape-intro p{ line-height:1.6; margin-bottom:24px; }
 .landscape-intro .btn{ min-height:48px; width:100%; }
+
+.sync-status-badge{
+  display:none;
+  position:fixed;
+  top:calc(50% - 56px);
+  left:50%;
+  transform:translate(-50%, -100%);
+  z-index:400;
+  padding:4px 12px;
+  border:1px solid var(--font-danger);
+  border-radius:var(--radius-sm);
+  background:var(--darker-trans);
+  color:var(--font-danger);
+  font-size:.8rem;
+  font-weight:600;
+  white-space:nowrap;
+  pointer-events:none;
+  box-shadow:var(--shadow-md);
+}
+.sync-status-badge.is-visible{ display:block; }

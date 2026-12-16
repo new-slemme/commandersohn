@@ -2,17 +2,17 @@
 
 ## Repository relationship and required workflow
 
-- `~/mine/commander-tracker` is the production server/web checkout (`main`, port 5000).
-- `~/mine/commander-tracker-test` is the default development and validation checkout (`test`, port 5001). These two directories are worktrees of the same Git repository.
-- `~/mine/edh-son-android` is the separate Android client repository. Its backend is Commander Tracker; backend changes required by Android belong in `commander-tracker-test` first.
+- `~/mine/commandersohn` is the production server/web checkout (`main`, port 5000).
+- `~/mine/commandersohn-test` is the default development and validation checkout (`test`, port 5001). These two directories are worktrees of the same Git repository.
+- `~/mine/commandersohn-mobile` is the separate Android client repository. Its backend is Commander Tracker; backend changes required by Android belong in `commandersohn-test` first.
 - The session's initial working directory is not authorization to develop in production. Use an explicit working directory for edits, builds, and tests.
 
 Before changing code:
 
 1. Read the target checkout's instructions. Inspect `git worktree list`, the branch/HEAD, and `git status --short --branch` for both tracker worktrees (and Android when involved).
 2. Compare committed history AND relevant working-tree files, including untracked source files. APK-only release commits can put `main` ahead while server changes remain uncommitted or differ between worktrees; commit counts alone do not establish application parity.
-3. Implement server/web/API/schema changes in `commander-tracker-test`. Preserve existing changes in both worktrees. If production has unique work needed by the task, reconcile that work into test with review and validation before continuing dependent development; do not overwrite either checkout wholesale.
-4. Run Docker Compose from `~/mine/commander-tracker` for its deployment configuration, but verify the resolved test build context points to `~/mine/commander-tracker-test`. Running Compose from production does not make production the code-editing target. Rebuild the test image after code changes before validating it.
+3. Implement server/web/API/schema changes in `commandersohn-test`. Preserve existing changes in both worktrees. If production has unique work needed by the task, reconcile that work into test with review and validation before continuing dependent development; do not overwrite either checkout wholesale.
+4. Run Docker Compose from `~/mine/commandersohn` for its deployment configuration, but verify the resolved test build context points to `~/mine/commandersohn-test`. Running Compose from production does not make production the code-editing target. Rebuild the test image after code changes before validating it. The Compose project name remains `commander-tracker`; service and container names remain `commander-tracker` and `commander-tracker-test`.
 
 Promotion and Android releases:
 

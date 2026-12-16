@@ -15,7 +15,7 @@ Usage:
     BACKUP_KEEP=96 python3 scripts/backup_db.py
 
 Cron (every 30 min), from the repo root:
-    */30 * * * * cd /home/slemme/mine/commander-tracker && /usr/bin/python3 scripts/backup_db.py >> data/backups/backup.log 2>&1
+    */30 * * * * cd /home/slemme/mine/commandersohn && /usr/bin/python3 scripts/backup_db.py >> data/backups/backup.log 2>&1
 """
 
 import datetime

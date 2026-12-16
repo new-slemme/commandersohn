@@ -11,7 +11,7 @@ Commander Tracker is a **Magic: The Gathering Commander (EDH) format** life trac
 ## Repository Structure
 
 ```
-commander-tracker/
+commandersohn/
 ├── app.py                  # Main Flask app: all routes, models, and business logic (~5500 lines)
 ├── deck_import.py          # Deck parsing module (Moxfield, Archidekt, plaintext, custom sets)
 ├── requirements.txt        # Python dependencies
@@ -44,15 +44,20 @@ python app.py
 
 **Docker:**
 
-The `.env` file (holding `FLASK_SECRET_KEY` and peer URLs) lives in the **stable repo** at `~/mine/commander-tracker`, not in this repo. The `docker-compose.yaml` here references it via `${TEST_BUILD_CONTEXT:-.}`. Always run compose from the stable repo:
+The `.env` file (holding `FLASK_SECRET_KEY` and peer URLs) lives in the **stable repo** at `~/mine/commandersohn`, not in this repo. The `docker-compose.yaml` here references it via `${TEST_BUILD_CONTEXT:-.}`. Always run compose from the stable repo:
 
 ```bash
 # Rebuild and restart the test container (port 5001)
-cd ~/mine/commander-tracker
+cd ~/mine/commandersohn
 docker compose up --build -d commander-tracker-test
 ```
 
 Stable container runs on port **5000**; test container on port **5001**.
+
+The development checkout is `~/mine/commandersohn-test`; the separate Android
+repository is `~/mine/commandersohn-mobile`. The Compose project name is pinned to
+`commander-tracker`, so service, container and image names retain their existing
+`commander-tracker` / `commander-tracker-test` identifiers after the checkout move.
 
 The app binds to `0.0.0.0` and uses port 5000 by default. The stable channel uses
 `/data/commander.db`; the test channel uses `/data/commander-test.db`. Both files

@@ -337,14 +337,15 @@ async function pushUpdate(patch, opts = {}){
 
 async function poll(){
   try {
-    const resp = await fetch(`/api/game/${TOKEN}/state`);
+    const since = lastVersion >= 0 ? `?since=${lastVersion}` : "";
+    const resp = await fetch(`/api/game/${TOKEN}/state${since}`);
     if(resp.status === 404){
       const turnBadge = document.getElementById("turnBadge");
       if(turnBadge) turnBadge.textContent = "Game ended";
       clearInterval(pollInterval);
       return;
     }
-    if(resp.ok){
+    if(resp.ok && resp.status !== 204){
       const data = await resp.json();
       applyRemoteState(data);
     }

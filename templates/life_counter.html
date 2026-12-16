@@ -13,7 +13,7 @@
   <title>Commander Tracker</title>
   <link href="/static/bootstrap.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/base.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/life_counter.css', v='landscape2') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/life_counter.css', v='sync1') }}" rel="stylesheet">
   {% if use_light_theme %}
   <link href="{{ url_for('static', filename='css/light_theme.css', v='p1') }}" rel="stylesheet">
   {% endif %}
@@ -541,6 +541,8 @@ const pendingLife = {};
 const pendingTimers = {};
 const pendingHideTimers = {};
 const committedLife = {};
+// Only local commits enter this queue; initialization and polls never do.
+const pendingLifePush = {};
 const timerConfig = {{ timer_config|tojson }};
 const saltActionValues = {{ salt_action_values|default({}, true)|tojson }};
 const gameStartedAt = Number({{ game_started_at|tojson }} || 0);
@@ -1383,6 +1385,7 @@ function applyPendingLife(playerId){
   const before = getCommittedLife(playerId);
   const after = Math.max(0, before + amount);
   committedLife[playerId] = after;
+  if(JOIN_TOKEN && after !== before) pendingLifePush[playerId] = {life: after};
   recordLifeDelta(playerId, amount, turn);
 
   renderDisplayedLife(playerId);
@@ -2222,21 +2225,18 @@ let syncPushTurnHook = null; // set by the sync block below; called from nextPla
 if(JOIN_TOKEN){
   const SYNC_POLL_MS = 2000;
   let syncLastVersion = -1;
+  let _syncResyncVersion = -1;
   let syncInFlight = false;
   let _syncFailCount = 0;
   let _syncSkipNextPoll = false;
   let _syncPollSkipUntilMs = 0;
 
-  // Per-player push bookkeeping so a dropped POST doesn't silently desync
-  // that player: only lastPushedLife[pid] is updated on a CONFIRMED
-  // response, and a failure gets a capped exponential backoff (mirrors the
-  // _syncFailCount pattern used by syncPoll below) so syncFlushLifeChanges
-  // keeps retrying until it succeeds instead of swallowing the error.
+  // Keep local edits queued until confirmed, with per-player retry backoff.
   const _lifePushInFlight = {};
   const _lifePushFailCount = {};
   const _lifePushSkipUntilMs = {};
 
-  async function syncPushLifeForPlayer(playerId, absoluteLife){
+  async function syncPushLifeForPlayer(playerId, sent){
     if(!JOIN_TOKEN) return;
     const pid = String(playerId);
     _lifePushInFlight[pid] = true;
@@ -2246,16 +2246,21 @@ if(JOIN_TOKEN){
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           player_id: Number(playerId),
-          life: absoluteLife,
+          life: sent.life,
         }),
       });
       if(resp.ok){
-        // Only now is the push confirmed — safe to mark it as sent.
-        lastPushedLife[pid] = absoluteLife;
+        const data = await resp.json();
+        // A newer edit (even back to the original value) needs its own ack.
+        if(pendingLifePush[pid] === sent){
+          delete pendingLifePush[pid];
+          // A newer poll may have skipped this player's queued edit. Fetch a
+          // full snapshot after ack so since/204 cannot hide that remote life.
+          if(data.version < syncLastVersion) _syncResyncVersion = syncLastVersion;
+        }
         _lifePushFailCount[pid] = 0;
         _lifePushSkipUntilMs[pid] = 0;
         _syncSkipNextPoll = true;
-        const data = await resp.json();
         applyRemoteGameState(data, playerId);
       } else {
         _lifePushFailCount[pid] = Math.min((_lifePushFailCount[pid] || 0) + 1, 4);
@@ -2284,23 +2289,62 @@ if(JOIN_TOKEN){
     } catch(e){}
   }
 
-  async function syncPushTurn(){
+  // Turn changes are latest-wins: syncPushTurn() records the desired
+  // {active, turn} and syncFlushTurn() retries it with the same capped backoff
+  // as life pushes until the server confirms, instead of fire-and-forget.
+  let _pendingTurn = null;
+  let _turnPushInFlight = false;
+  let _turnPushFailCount = 0;
+  let _turnPushSkipUntilMs = 0;
+
+  function syncPushTurn(){
     if(!JOIN_TOKEN || !active) return;
+    _pendingTurn = { active: Number(active), turn: turn };
+    _turnPushSkipUntilMs = 0;
+    syncFlushTurn();
+  }
+
+  async function syncFlushTurn(){
+    if(!_pendingTurn || _turnPushInFlight || Date.now() < _turnPushSkipUntilMs) return;
+    // Use the first player as placeholder player_id (host can update active player)
+    const firstPid = Number(cards[0]?.dataset?.player || 0);
+    if(!firstPid) return;
+    const sent = _pendingTurn;
+    _turnPushInFlight = true;
     try {
-      // Use the first player as placeholder player_id (host can update active player)
-      const firstPid = Number(cards[0]?.dataset?.player || 0);
-      if(!firstPid) return;
-      await fetch(`/api/game/${JOIN_TOKEN}/state`, {
+      const resp = await fetch(`/api/game/${JOIN_TOKEN}/state`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           player_id: firstPid,
-          life: getCommittedLife(String(firstPid)),
-          active_player_id: Number(active),
-          turn: turn,
+          active_player_id: sent.active,
+          turn: sent.turn,
         }),
       });
-    } catch(e){}
+      if(!resp.ok) throw new Error(`turn push failed with status ${resp.status}`);
+      if(_pendingTurn === sent) _pendingTurn = null;
+      _turnPushFailCount = 0;
+    } catch(e){
+      console.warn("syncFlushTurn failed", e);
+      _turnPushFailCount = Math.min(_turnPushFailCount + 1, 4);
+      _turnPushSkipUntilMs = Date.now() + Math.min(1000 * (1 << (_turnPushFailCount - 1)), 8000);
+    } finally {
+      _turnPushInFlight = false;
+    }
+  }
+
+  const syncStatusBadge = document.createElement("div");
+  syncStatusBadge.className = "sync-status-badge";
+  syncStatusBadge.setAttribute("role", "status");
+  syncStatusBadge.setAttribute("aria-live", "polite");
+  syncStatusBadge.textContent = "Sync paused \u2014 retrying";
+  document.body.appendChild(syncStatusBadge);
+
+  function updateSyncStatusBadge(){
+    const failing = _syncFailCount > 0
+      || _turnPushFailCount > 0
+      || Object.values(_lifePushFailCount).some((n) => n > 0);
+    syncStatusBadge.classList.toggle("is-visible", failing);
   }
 
   // Life-history sparklines: redraw each player's life trace from the
@@ -2332,22 +2376,31 @@ if(JOIN_TOKEN){
     });
   }
 
-  function applyRemoteGameState(state, localPlayerId){
-    if(typeof state.version !== "number" || state.version <= syncLastVersion) return;
+  function applyRemoteGameState(state, localPlayerId, resync = false){
+    if(typeof state.version !== "number" || state.version < syncLastVersion
+        || (!resync && state.version === syncLastVersion)) return;
     syncLastVersion = state.version;
     renderLifeSparks(state.life_history);
 
-    // Update life for remote players (skip the player we just updated locally)
+    // Polls and other players' acknowledgements must not erase local edits,
+    // including committed edits awaiting a retry or an in-flight response.
     const localPid = localPlayerId ? String(localPlayerId) : null;
     if(state.life){
       Object.entries(state.life).forEach(([pid, remoteLife])=>{
-        if(pid === localPid) return; // just committed locally
+        if(pid === localPid || pendingLifePush[pid]) return;
         if(typeof remoteLife === "number" && !pendingLife[pid]){
           committedLife[pid] = remoteLife;
           renderDisplayedLife(pid);
         }
       });
     }
+
+    // A local pass-turn still awaiting confirmation outranks an older remote
+    // view; otherwise a poll landing before the push would revert the turn.
+    if(_pendingTurn && typeof state.turn === "number" && state.turn > _pendingTurn.turn){
+      _pendingTurn = null;
+    }
+    if(_pendingTurn) return;
 
     // Sync active player and turn from remote state (enables remote pass-turn)
     if(state.active_player_id != null){
@@ -2368,12 +2421,17 @@ if(JOIN_TOKEN){
     if(Date.now() < _syncPollSkipUntilMs) return;
     syncInFlight = true;
     try {
-      const resp = await fetch(`/api/game/${JOIN_TOKEN}/state`);
+      const resync = _syncResyncVersion >= 0;
+      const since = syncLastVersion >= 0 && !resync ? `?since=${syncLastVersion}` : "";
+      const resp = await fetch(`/api/game/${JOIN_TOKEN}/state${since}`);
       if(resp.ok){
         _syncFailCount = 0;
         _syncPollSkipUntilMs = 0;
-        const data = await resp.json();
-        applyRemoteGameState(data, null);
+        if(resp.status !== 204){
+          const data = await resp.json();
+          applyRemoteGameState(data, null, resync);
+          if(resync && data.version >= _syncResyncVersion) _syncResyncVersion = -1;
+        }
       } else {
         _syncFailCount = Math.min(_syncFailCount + 1, 4);
         _syncPollSkipUntilMs = Date.now() + Math.min(1000 * (1 << (_syncFailCount - 1)), 8000);
@@ -2386,30 +2444,13 @@ if(JOIN_TOKEN){
     }
   }
 
-  // We track last-pushed (CONFIRMED, not merely attempted) life values and
-  // push on change. lastPushedLife[pid] is only updated inside
-  // syncPushLifeForPlayer once the POST actually succeeds, so a dropped
-  // request leaves committedLife[pid] !== lastPushedLife[pid] and this same
-  // flush loop retries it on the next tick (subject to the per-player
-  // backoff set on failure).
-  const lastPushedLife = {};
+  // Flush only explicit local edits, never initial or polled absolute life.
   function syncFlushLifeChanges(){
     const now = Date.now();
-    // Fast path: skip DOM iteration if nothing is pending
-    const hasPending = cards.some((card) => {
-      const pid = String(card.dataset.player || "");
-      return pid && committedLife[pid] !== undefined && committedLife[pid] !== lastPushedLife[pid];
-    });
-    if(!hasPending) return;
-
-    cards.forEach((card)=>{
-      const pid = String(card.dataset.player || "");
-      if(!pid) return;
-      const current = committedLife[pid];
-      if(current === undefined || current === lastPushedLife[pid]) return;
+    Object.entries(pendingLifePush).forEach(([pid, sent])=>{
       if(_lifePushInFlight[pid]) return; // already awaiting a response for this player
       if(now < (_lifePushSkipUntilMs[pid] || 0)) return; // backing off after a failure
-      syncPushLifeForPlayer(pid, current);
+      syncPushLifeForPlayer(pid, sent);
     });
   }
 
@@ -2423,6 +2464,8 @@ if(JOIN_TOKEN){
     tickTimers();
     if(_masterTickCount % 2 === 0){
       syncFlushLifeChanges();
+      syncFlushTurn();
+      updateSyncStatusBadge();
     }
     if(_masterTickCount % 8 === 0){
       syncPoll();

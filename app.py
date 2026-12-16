@@ -7834,10 +7834,14 @@ def build_decks_listing():
         ("winrate", "win rate (%)", winrate, False), ("mmr", "current MMR", Deck.mmr, False)])
     if strategies or mechanics or freshness:
         # Cached metadata only. Evaluate in one scoped bulk read, never refresh on browse.
-        metadata = q.with_entities(Deck.id, Deck.tags_json, Deck.tags_version, Deck.decklist_text).all()
+        needs_summary = bool(strategies or freshness)
+        metadata_columns = [Deck.id, Deck.tags_json]
+        if needs_summary:
+            metadata_columns.extend([Deck.tags_version, Deck.decklist_text])
+        metadata = q.with_entities(*metadata_columns).all()
         matching = []
         for row in metadata:
-            summary = get_deck_tag_summary(row)
+            summary = get_deck_tag_summary(row) if needs_summary else None
             tags = derive_deck_mechanics(parse_tags_json(row.tags_json))
             if strategies and not set(strategies).intersection(t['key'] for t in summary['strategies']):
                 continue
@@ -9710,6 +9714,9 @@ def api_game_state(token):
             state = json.loads(active_game_rec.state_json)
         except (json.JSONDecodeError, Exception):
             state = {}
+        since = request.args.get("since", type=int)
+        if since is not None and since == state.get("version"):
+            return "", 204
         state["is_host"] = session.get("user_id") == active_game_rec.host_user_id
         return jsonify(state)
 
@@ -12888,11 +12895,19 @@ def api_games_list():
         gp_deck = aliased(GameParticipant)
         q = q.join(gp_deck, gp_deck.game_id == Game.id).filter(gp_deck.deck_id == deck_id)
     q = q.distinct().order_by(Game.date.desc())
-    pagination = q.paginate(page=page, per_page=per_page, error_out=False)
+    pagination = q.options(joinedload(Game.winner).load_only(Player.name)).paginate(
+        page=page, per_page=per_page, error_out=False)
     games_page = pagination.items
     game_ids = [g.id for g in games_page]
     parts = GameParticipant.query.filter(
         GameParticipant.game_id.in_(game_ids if game_ids else [-1])
+    ).options(
+        joinedload(GameParticipant.player).load_only(Player.name),
+        joinedload(GameParticipant.deck).load_only(
+            Deck.name, Deck.commander_name, Deck.commander,
+            Deck.commander_local_art_custom, Deck.custom_commander_art_url,
+            Deck.commander_local_art_crop, Deck.commander_art_crop_url,
+        ),
     ).all()
     game_parts_map: dict = {}
     for gp in parts:

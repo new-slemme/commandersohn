@@ -132,6 +132,22 @@ class ApiGameStateCardStateTests(unittest.TestCase):
                 {str(p1_id): 2, str(p2_id): 4},
             )
 
+    def test_get_with_current_version_returns_204_and_stale_version_returns_state(self):
+        with app.app.app_context():
+            token, _, _, _ = self._create_active_game()
+            client = app.app.test_client()
+
+            unchanged = client.get(f"/api/game/{token}/state?since=0")
+            stale = client.get(f"/api/game/{token}/state?since=-1")
+            plain = client.get(f"/api/game/{token}/state")
+            garbage = client.get(f"/api/game/{token}/state?since=abc")
+
+            self.assertEqual(unchanged.status_code, 204)
+            self.assertEqual(unchanged.get_data(), b"")
+            for response in (stale, plain, garbage):
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_json()["version"], 0)
+
     def test_non_claimed_player_update_is_forbidden(self):
         with app.app.app_context():
             token, p1_id, p2_id, non_host_user_id = self._create_active_game()

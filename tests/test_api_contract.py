@@ -1,6 +1,6 @@
 """Contract tests: docs/API.md must stay in sync with the registered /api routes.
 
-The Android client (~/mine/edh-son-android) is built against docs/API.md. When the
+The Android client (~/mine/commandersohn-mobile) is built against docs/API.md. When the
 doc drifts from app.url_map the client is built against a contract that does not
 exist -- which is exactly what happened between the v1.9.0 APK publish and now.
 
