@@ -9088,6 +9088,7 @@ def start_game():
             },
             "turn": 1,
             "active_player_id": starting_player,
+            "starting_player_id": starting_player,
         }
         active_pod = get_active_pod()
         active_game_rec = ActiveGame(
@@ -9240,6 +9241,7 @@ def api_start_game():
             },
             "turn": 1,
             "active_player_id": starting_player,
+            "starting_player_id": starting_player,
         }
         initial_state["timer_config"] = timer_config
         initial_state["started_at_ms"] = timer_now_ms()
@@ -9703,6 +9705,48 @@ def timer_now_ms():
     return int(time.time() * 1000)
 
 
+# Seat (DOM) index -> clockwise turn order; matches life_counter.html and the Android client.
+CLOCKWISE_SEAT_ORDER = {
+    2: [0, 1],
+    3: [0, 2, 1],
+    4: [0, 1, 3, 2],
+    5: [0, 1, 2, 4, 3],
+    6: [0, 1, 2, 5, 4, 3],
+}
+MIN_LIVING_PLAYERS = 2
+DEFAULT_STARTING_LIFE = 40
+
+
+def clockwise_player_ids(participants):
+    """Player ids in clockwise turn order, from participants in seat order."""
+    seated = sorted(participants, key=lambda p: p.get("seat_position") or float("inf"))
+    pid_list = [p["player_id"] for p in seated]
+    order = CLOCKWISE_SEAT_ORDER.get(len(pid_list), range(len(pid_list)))
+    return [pid_list[i] for i in order]
+
+
+def next_turn_after_pass(clockwise_ids, alive_ids, active_player_id, turn, starting_player_id):
+    """(next active player id, turn) after the active player passes, or None.
+
+    The round counter goes up when play reaches the starting player's seat again,
+    or skips it because the starting player is out. Without a known starting
+    player, the first clockwise seat anchors the round. Mirrors the Android
+    client's nextTableTurn.
+    """
+    if sum(1 for pid in clockwise_ids if pid in alive_ids) < MIN_LIVING_PLAYERS:
+        return None
+    if active_player_id in clockwise_ids:
+        current_seat = clockwise_ids.index(active_player_id)
+    else:
+        current_seat = next(i for i, pid in enumerate(clockwise_ids) if pid in alive_ids)
+    seat_count = len(clockwise_ids)
+    stepped = [clockwise_ids[(current_seat + offset) % seat_count] for offset in range(1, seat_count + 1)]
+    next_pid = next(pid for pid in stepped if pid in alive_ids)
+    crossed = stepped[: stepped.index(next_pid) + 1]
+    anchor = starting_player_id if starting_player_id in clockwise_ids else clockwise_ids[0]
+    return next_pid, (turn + 1 if anchor in crossed else turn)
+
+
 @app.route("/api/game/<token>/state", methods=["GET", "POST"])
 def api_game_state(token):
     active_game_rec = ActiveGame.query.filter_by(token=token).first()
@@ -9905,26 +9949,21 @@ def api_game_state(token):
                     except (TypeError, ValueError):
                         pass
 
-            # pass_turn: advance the active player to the next in seat order
+            # pass_turn: advance clockwise to the next living player
             if data.get("pass_turn"):
-                pid_list = [p["player_id"] for p in participants]
-                if len(pid_list) > 1:
-                    if "passed" not in state or not isinstance(state["passed"], list):
-                        state["passed"] = []
-                    if player_id not in state["passed"]:
-                        state["passed"].append(player_id)
-                    current_active = state.get("active_player_id")
-                    # Advance to next player
-                    if current_active in pid_list:
-                        current_idx = pid_list.index(current_active)
-                    else:
-                        current_idx = 0
-                    next_idx = (current_idx + 1) % len(pid_list)
-                    state["active_player_id"] = pid_list[next_idx]
-                    # Increment turn counter when all players have passed
-                    if len(set(state["passed"])) >= len(pid_list):
-                        state["turn"] = int(state.get("turn", 1)) + 1
-                        state["passed"] = []
+                clockwise_ids = clockwise_player_ids(participants)
+                alive_ids = {
+                    pid for pid in clockwise_ids
+                    if (state["life"].get(str(pid), DEFAULT_STARTING_LIFE) or 0) > 0
+                }
+                advanced = next_turn_after_pass(
+                    clockwise_ids, alive_ids, state.get("active_player_id"),
+                    int(state.get("turn", 1)), state.get("starting_player_id"),
+                )
+                # Legacy per-round pass tracking; the round is now derived from the starting seat.
+                state.pop("passed", None)
+                if advanced is not None:
+                    state["active_player_id"], state["turn"] = advanced
 
             if has_timer and is_host:
                 state["timer"] = game_timers.advance(timer, state.get("active_player_id"), timer["updated_at_ms"])
