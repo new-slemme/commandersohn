@@ -1,12 +1,12 @@
 {
   "applicationId": "de.slemme.edhcompanion",
-  "versionCode": 67,
-  "versionName": "2.4.1.0",
+  "versionCode": 68,
+  "versionName": "2.5.0.0",
   "minSupportedVersionCode": 6,
   "releaseChannel": "stable",
-  "artifactFileName": "edh-son-2.4.1.0+67.apk",
-  "artifactPath": "apk/edh-son-2.4.1.0+67.apk",
-  "sha256": "48eb48d5f4b62b8c3c277200cfdd3475eab58adf04eeb09b09f28134d5e1cd78",
-  "publishedAt": "2026-12-16T19:36:22.309270387Z",
-  "notes": "Version 2.4.1.0 — Smoother sync and offline access\n\n- Game sync uses less background network activity and handles connection problems more smoothly.\n- Offline setup and backups are more responsive and better preserve recent changes.\n- Update checks avoid repeated work after rotation and provide more reliable new-version notifications."
+  "artifactFileName": "edh-son-2.5.0.0+68.apk",
+  "artifactPath": "apk/edh-son-2.5.0.0+68.apk",
+  "sha256": "c3343969085d73abd43988199db71891185841b92566f858196c41d49dec82be",
+  "publishedAt": "2026-12-22T14:09:47.315168416Z",
+  "notes": "Version 2.5.0.0 — Sidebar navigation and a correct turn counter\n\n- Navigation moved from the bottom bar into a sidebar: tap the menu button or swipe sideways to open it. Saltmine, Profile and Logout are now one tap away.\n- The turn counter now advances when play returns to the player who started, instead of at a fixed seat.\n- Passing the turn on a table skips eliminated players and keeps counting rounds from the starting seat, even after resuming the table on another device."
 }
